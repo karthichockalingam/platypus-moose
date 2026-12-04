@@ -4,8 +4,9 @@
 # fitted molar excess energy P(c) of Eq. (14); R0, D, H and kappa_tilde are from
 # Table I of the notes, and cmax and T from Table II (Table I gives T = 293.5 K and
 # Vm = 4.38e-5 m^3/mol instead).
-# C_rate = 0.1 case with a time-step cap set in physical time (see dtmax_phys) and
-# output at fixed states of charge (see [Times]).
+# C_rate = 0.1 case with a time-step cap set in physical time (see dtmax_phys). One
+# Exodus file holds, in time order, frames at fixed states of charge (see [Times])
+# and at every step during nucleation and core collapse (see [Functions/write_frame]).
 R0 = 5e-7
 # Characteristic length of the scaling x = L*x_hat (Section III); here L = R0.
 # L = 7.54e-9 (Table I) gives the same physical solution (checked to 4e-11 in c):
@@ -39,6 +40,9 @@ kappa_hat = ${fparse kappa_tilde/(H*L^2)}
 jout = ${fparse -C_rate*cmax*R0/(3*t_ref)}
 jout_hat = ${fparse L*jout/(cmax*D)}
 end_time_hat = ${fparse t_ref/(C_rate*tau)}
+# Spacing of the fixed state-of-charge snapshots, used by [Times/snapshots] and
+# [Functions/write_frame].
+snapshot_interval = ${fparse end_time_hat/100}
 # Time-step cap in seconds. Backward Euler damps the spinodal instability at
 # nucleation when the step is too large; its growth rate scales with D and not
 # with R0 or L, so the cap is set in physical time. At D = 1e-15 (C_rate = 0.1,
@@ -169,6 +173,26 @@ mu_init = ${fparse theta*log(c_init/(1-c_init))+(-55278.64768751+2*1912585.01974
   []
 []
 [Postprocessors]
+  [spread]
+    # Composition spread across the particle: near 0 while single phase and the
+    # miscibility-gap width once two phases coexist (0.837 to 0.846 here, from the
+    # binodals 0.061 and 0.899 at T = 298 K, widened as the Li-rich shell carries the
+    # insertion flux); values in between mark nucleation and core collapse.
+    type = ParsedPostprocessor
+    expression = 'max_c - min_c'
+    pp_names = 'max_c min_c'
+    execute_on = 'INITIAL TIMESTEP_END'
+  []
+  [spread_rate]
+    # |d(spread)/dt_hat|; divided by tau it is the rate per second: below 2.3e-6 /s
+    # on the two-phase plateau up to mean c = 0.85, above 1.2e-5 /s while the Li-rich
+    # shell grows after nucleation and in the 77 s before the Li-poor core collapses.
+    type = ChangeOverTimePostprocessor
+    postprocessor = spread
+    take_absolute_value = true
+    divide_by_dt = true
+    execute_on = 'INITIAL TIMESTEP_END'
+  []
   [total_energy]
     type = ElementIntegralVariablePostprocessor
     variable = energy_density
@@ -269,7 +293,7 @@ mu_init = ${fparse theta*log(c_init/(1-c_init))+(-55278.64768751+2*1912585.01974
     type = TimeIntervalTimes
     # mean_c = c_init + t/end_time_hat, so 100 equal intervals of end_time_hat
     # put the snapshots at mean_c = 0.01, 0.02, ... for any C_rate.
-    time_interval = ${fparse end_time_hat/100}
+    time_interval = ${snapshot_interval}
   []
 []
 # No CSV: it rewrites the whole file every output, so its cost grows with the
@@ -282,14 +306,47 @@ mu_init = ${fparse theta*log(c_init/(1-c_init))+(-55278.64768751+2*1912585.01974
     num_files = 2
     execute_on = 'TIMESTEP_END FINAL'
   []
-  [fields]
+  [frames]
     type = Exodus
-    # The time stepper lands exactly on the snapshot times; output only there
-    # and at the final (saturated) state.
+    # Every step that [Controls/write_frame] enables. The sync times make the time
+    # stepper land exactly on the snapshot times.
     sync_times_object = snapshots
-    sync_only = true
-    # Match timestep_tolerance so a time one ulp off a snapshot is still written.
-    time_tolerance = 1e-6
+    execute_on = 'INITIAL TIMESTEP_END FINAL'
+  []
+[]
+[Functions]
+  [write_frame]
+    type = ParsedFunction
+    symbol_names = 'dT spread spread_rate rate_min surface_c'
+    # rate_min: 1.2e-5 /s in units of 1/t_hat, so the trigger does not depend on L.
+    symbol_values = '${snapshot_interval} spread spread_rate ${fparse 1.2e-5*tau} surface_c'
+    # Snapshot term: the time is within 1e-6 (timestep_tolerance, which absorbs the
+    # round-off in landing on a snapshot) of the nearest multiple of dT.
+    # Spread window: 5e-3 is above the single-phase spread from the insertion flux
+    # until the surface nears the spinodal (0.003 at mean c = 0.0806), so the window
+    # opens about 10 steps (35 s) before the spinodal burst at mean c = 0.0818; 0.83
+    # is below the two-phase spread. The rate term, limited to the two-phase state,
+    # keeps output on while the Li-rich shell grows towards the binodal after the
+    # burst (to mean c = 0.103), catches the steps before the core collapses (at mean
+    # c = 0.904), which the spread window alone sees one step too late, and ignores
+    # the start-up transient. 1.2e-5 /s is 5 times the largest plateau rate; 4e-6 /s
+    # switches on and off from mean c = 0.886. The thresholds were set for C_rate =
+    # 0.1, R0 = 0.5 um and D = 1e-15; check them if these change.
+    # Saturation term: the final state, at which the Terminator stops the run.
+    expression = 'abs(t - dT*floor(t/dT + 0.5)) < 1e-6
+                  | (spread > 5e-3 & spread < 0.83) | (spread_rate > rate_min & spread > 0.5)
+                  | surface_c >= ${c_sat}'
+  []
+[]
+[Controls]
+  [write_frame]
+    # Runs before the postprocessors at TIMESTEP_END, so step k is written when the
+    # values after step k-1 satisfy the postprocessor terms of write_frame (the
+    # snapshot term uses the current time). Also runs at FINAL, after the last
+    # step's postprocessors, so the saturated state is written.
+    type = ConditionalFunctionEnableControl
+    conditional_function = write_frame
+    enable_objects = 'Outputs::frames'
     execute_on = 'INITIAL TIMESTEP_END FINAL'
   []
 []
