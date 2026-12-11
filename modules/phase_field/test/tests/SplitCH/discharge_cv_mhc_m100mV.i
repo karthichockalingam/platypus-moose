@@ -2,7 +2,7 @@
 # DeltaPhi = -0.1 V from c0 = 0.01 with Marcus-Hush-Chidsey (MHC) kinetics, using the
 # regular-solution and MHC parameters of Hammadi et al., J. Mater. Chem. A 14 (2026)
 # 348, Supplementary Information (SI) Table 1. Apart from the kinetics and t_end, this
-# is discharge_cv_m100mV.i.
+# is discharge_cv_bv_m100mV.i.
 # Their particle is 128 x 64 nm and periodic in x; a uniform initial state stays
 # uniform in x, so the particle is reduced here to 1D along its 64 nm depth.
 # MarcusHushChidseyFluxBC drives the flux on the right face (x = Ly/L); the left face
