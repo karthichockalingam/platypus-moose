@@ -51,14 +51,14 @@ cmax = ${fparse 1/Vm}
 # Energy density scale H = sigma/L (SI Eq. (7)).
 H = ${fparse sigma/L}
 HVm = ${fparse H*Vm}
-# Prefactor of the ideal mixing term; the mobility prefactor is its inverse.
-theta = ${fparse R*T/HVm}
-Omega_hat = ${fparse Omega/HVm}
+# Gradient-energy coefficient kappa_tilde = sigma*L, as in the code of Hammadi et al.
+kappa_tilde = ${fparse sigma*L}
 # Exchange current density j0 = F k0 (k/k0) / (NA L^2) (SI Eq. (14)).
 j0 = ${fparse F*k0*k_ratio/(NA*L^2)}
 jscale = ${fparse cmax*D/L}
-# Chemical potential of the uniform initial state.
-mu0 = ${fparse theta*log(c0/(1-c0))+Omega_hat*(1-2*c0)}
+# Chemical potential of the uniform initial state, Eq. (143) at c0 (the gradient term
+# vanishes for a uniform state).
+mu0 = ${fparse R*T/HVm*log(c0/(1-c0))+Omega/HVm*(1-2*c0)}
 # Eq. (54) and the prefactor of Eq. (57), for the current postprocessor.
 deta_dmu = ${fparse HVm/(R*T)}
 eta0 = ${fparse F*DeltaPhi/(R*T)}
@@ -117,26 +117,26 @@ j1C_hat = ${fparse Ly*L/(t_ref*D)}
     property_name = fbulk
     coupled_variables = c
     derivative_order = 2
-    constant_names = 'theta Omega_hat'
-    constant_expressions = '${theta} ${Omega_hat}'
-    # Regular solution, ideal mixing plus Omega*c*(1-c), divided by H*Vm.
-    expression = 'theta*(c*log(c)+(1-c)*log(1-c))+Omega_hat*c*(1-c)'
+    constant_names = 'R T HVm Omega'
+    constant_expressions = '${R} ${T} ${HVm} ${Omega}'
+    # Eq. (142): regular-solution free energy divided by H.
+    expression = 'R*T/HVm*(c*log(c)+(1-c)*log(1-c))+Omega/HVm*c*(1-c)'
   []
   [mobility]
     type = DerivativeParsedMaterial
     property_name = M
     coupled_variables = c
     derivative_order = 1
-    constant_names = 'theta'
-    constant_expressions = '${theta}'
-    # M = H*Vm/(R*T)*c*(1-c).
-    expression = 'c*(1-c)/theta'
+    constant_names = 'R T HVm'
+    constant_expressions = '${R} ${T} ${HVm}'
+    # Eq. (141).
+    expression = 'HVm/(R*T)*c*(1-c)'
   []
   [gradient]
     type = GenericConstantMaterial
     prop_names = kappa_c
-    # kappa_tilde = sigma*L and H = sigma/L give kappa_hat = kappa_tilde/(H*L^2) = 1.
-    prop_values = 1
+    # Eq. (144): kappa_hat = kappa_tilde/(H*L^2), which is 1 since H = sigma/L.
+    prop_values = ${fparse kappa_tilde/(H*L^2)}
   []
 []
 
